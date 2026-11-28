@@ -796,8 +796,9 @@ function setupCommunicationSystem({ app, server, io, pool, resolveStudent, resol
       const interviewId = parseInt(req.params.id, 10);
       const { action, userId } = req.body; // action: 'ACCEPT' or 'DECLINE'
 
-      if (!['ACCEPT', 'DECLINE'].includes(action)) {
-        return res.status(400).json({ message: "Action must be 'ACCEPT' or 'DECLINE'." });
+      const normalizedAction = (action || '').toUpperCase();
+      if (!['ACCEPT', 'DECLINE', 'REJECT'].includes(normalizedAction)) {
+        return res.status(400).json({ message: "Action must be 'ACCEPT', 'DECLINE', or 'REJECT'." });
       }
 
       const [rows] = await pool.query(
@@ -818,7 +819,13 @@ function setupCommunicationSystem({ app, server, io, pool, resolveStudent, resol
       }
 
       const interview = rows[0];
-      const newStatus = action === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
+
+      // Security check: Only the invited student can respond
+      if (userId && Number(userId) !== interview.student_user_id) {
+        return res.status(403).json({ message: 'Forbidden: Only the invited student can respond to this interview.' });
+      }
+
+      const newStatus = normalizedAction === 'ACCEPT' ? 'ACCEPTED' : 'DECLINED';
 
       await pool.query('UPDATE mock_interviews SET status = ? WHERE id = ?', [newStatus, interviewId]);
 
@@ -1031,36 +1038,36 @@ function setupCommunicationSystem({ app, server, io, pool, resolveStudent, resol
         reportStatus = 'READY_FOR_REVIEW';
       }
 
-      // Scores are ONLY available when published by mentor OR computed from valid evidence
-      const finalScore = interview.is_published
-        ? interview.score
-        : (reportData?.calculatedScores?.overall ?? null);
-      const finalTechScore = interview.is_published
-        ? interview.technical_score
-        : (reportData?.calculatedScores?.technical ?? null);
-      const finalCommScore = interview.is_published
-        ? interview.communication_score
-        : (reportData?.calculatedScores?.communication ?? null);
-      const finalProbScore = interview.is_published
-        ? interview.problem_solving_score
-        : (reportData?.calculatedScores?.problemSolving ?? null);
+      const [transcripts] = await pool.query(
+        `SELECT * FROM interview_transcripts WHERE interview_id = ? ORDER BY timestamp_seconds ASC, id ASC`,
+        [interviewId]
+      );
+
+      // Final scores from published evaluation
+      const finalScore = interview.is_published ? interview.score : (interview.score ?? null);
+      const finalTechScore = interview.is_published ? interview.technical_score : (interview.technical_score ?? null);
+      const finalCommScore = interview.is_published ? interview.communication_score : (interview.communication_score ?? null);
+      const finalProbScore = interview.is_published ? interview.problem_solving_score : (interview.problem_solving_score ?? null);
+      const finalConfScore = interview.is_published ? interview.confidence_score : (interview.confidence_score ?? null);
 
       res.json({
         interviewId: interview.id,
-        title: interview.title,
+        title: interview.title || `${interview.interview_type} Mock Interview`,
         type: interview.interview_type,
         role: interview.target_role,
         scheduledDate: interview.scheduled_date,
         studentName: interview.student_name,
         mentorName: interview.mentor_name,
         status: interview.status,
-        reportStatus,
+        reportStatus: interview.is_published ? 'PUBLISHED' : (interview.status === 'COMPLETED' ? 'READY_FOR_REVIEW' : 'IN_PROGRESS'),
         isPublished: Boolean(interview.is_published),
         score: finalScore,
         technicalScore: finalTechScore,
         communicationScore: finalCommScore,
         problemSolvingScore: finalProbScore,
+        confidenceScore: finalConfScore,
         mentorFeedback: interview.feedback,
+        transcripts: transcripts || [],
         report: reportData
       });
     } catch (err) {
@@ -1074,12 +1081,30 @@ function setupCommunicationSystem({ app, server, io, pool, resolveStudent, resol
     try {
       const interviewId = parseInt(req.params.id, 10);
       const mentorId = req.body.mentorId;
-      const score = req.body.score;
-      const technical_score = req.body.technical_score !== undefined ? req.body.technical_score : req.body.technicalScore;
-      const communication_score = req.body.communication_score !== undefined ? req.body.communication_score : req.body.communicationScore;
-      const problem_solving_score = req.body.problem_solving_score !== undefined ? req.body.problem_solving_score : req.body.problemSolvingScore;
+      const technical_score = req.body.technical_score !== undefined ? Number(req.body.technical_score) : (req.body.technicalScore !== undefined ? Number(req.body.technicalScore) : null);
+      const communication_score = req.body.communication_score !== undefined ? Number(req.body.communication_score) : (req.body.communicationScore !== undefined ? Number(req.body.communicationScore) : null);
+      const problem_solving_score = req.body.problem_solving_score !== undefined ? Number(req.body.problem_solving_score) : (req.body.problemSolvingScore !== undefined ? Number(req.body.problemSolvingScore) : null);
+      const confidence_score = req.body.confidence_score !== undefined ? Number(req.body.confidence_score) : (req.body.confidenceScore !== undefined ? Number(req.body.confidenceScore) : null);
       const feedback = req.body.feedback || req.body.overallFeedback || '';
       const action_items = req.body.action_items || req.body.actionItems;
+
+      // Validate individual marks: each must be between 0 and 25
+      if (
+        technical_score === null || isNaN(technical_score) || technical_score < 0 || technical_score > 25 ||
+        communication_score === null || isNaN(communication_score) || communication_score < 0 || communication_score > 25 ||
+        problem_solving_score === null || isNaN(problem_solving_score) || problem_solving_score < 0 || problem_solving_score > 25 ||
+        confidence_score === null || isNaN(confidence_score) || confidence_score < 0 || confidence_score > 25
+      ) {
+        return res.status(400).json({
+          message: 'Individual marks for Technical Knowledge, Communication, Problem Solving, and Confidence must be between 0 and 25.'
+        });
+      }
+
+      if (!feedback || !feedback.trim()) {
+        return res.status(400).json({ message: 'Mentor feedback is required.' });
+      }
+
+      const totalScore = technical_score + communication_score + problem_solving_score + confidence_score;
 
       const [rows] = await pool.query(
         `SELECT mi.*, 
@@ -1100,18 +1125,51 @@ function setupCommunicationSystem({ app, server, io, pool, resolveStudent, resol
 
       const interview = rows[0];
 
+      // Permission check: only allocated mentor can evaluate
+      if (mentorId) {
+        const resolved = await resolveMentor(mentorId);
+        if (resolved && resolved.id !== interview.mentor_profile_id) {
+          return res.status(403).json({ message: 'Forbidden: You are not authorized to evaluate this mock interview.' });
+        }
+      }
+
+      // Fetch verbatim transcript entries to build final unadulterated report
+      const [transcripts] = await pool.query(
+        `SELECT * FROM interview_transcripts WHERE interview_id = ? ORDER BY timestamp_seconds ASC, id ASC`,
+        [interviewId]
+      );
+
+      const finalReport = {
+        studentName: interview.student_name,
+        mentorName: interview.mentor_name,
+        interviewDate: interview.scheduled_date,
+        targetRole: interview.target_role,
+        title: interview.title || `${interview.interview_type} Mock Interview`,
+        totalScore,
+        rubric: {
+          technicalKnowledge: { score: technical_score, max: 25 },
+          communication: { score: communication_score, max: 25 },
+          problemSolving: { score: problem_solving_score, max: 25 },
+          confidence: { score: confidence_score, max: 25 }
+        },
+        mentorFeedback: feedback.trim(),
+        transcripts: transcripts || []
+      };
+
       // Update mock interview
       await pool.query(
         `UPDATE mock_interviews
-         SET score = ?, technical_score = ?, communication_score = ?, problem_solving_score = ?,
-             feedback = ?, status = 'COMPLETED', is_published = 1
+         SET score = ?, technical_score = ?, communication_score = ?, problem_solving_score = ?, confidence_score = ?,
+             feedback = ?, status = 'COMPLETED', is_published = 1, report_status = 'PUBLISHED', report_data = ?
          WHERE id = ?`,
         [
-          score || 0,
-          technical_score || 0,
-          communication_score || 0,
-          problem_solving_score || 0,
-          feedback ? feedback.trim() : '',
+          totalScore,
+          technical_score,
+          communication_score,
+          problem_solving_score,
+          confidence_score,
+          feedback.trim(),
+          JSON.stringify(finalReport),
           interviewId
         ]
       );

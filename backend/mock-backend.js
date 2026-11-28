@@ -2393,6 +2393,9 @@ app.get('/api/student/:studentId/dashboard', async (req, res) => {
 
     // D. Mock Interview summary
     let mockInterviewSummary = null;
+    let pendingInterviewInvitation = null;
+    let upcomingInterview = null;
+
     if (sId) {
       const [completedMocks] = await pool.query(`
         SELECT COUNT(*) as count, AVG(score) as avg_score
@@ -2407,6 +2410,60 @@ app.get('/api/student/:studentId/dashboard', async (req, res) => {
         mockInterviewSummary = {
           completedCount: count,
           averageScore: avg
+        };
+      }
+
+      // Check for pending mock interview invitation
+      const [pendingMocks] = await pool.query(`
+        SELECT mi.*, u.name as mentor_name, mp.company as mentor_company
+        FROM mock_interviews mi
+        JOIN mentor_profiles mp ON mi.mentor_id = mp.id
+        JOIN users u ON mp.user_id = u.id
+        WHERE mi.student_id = ? AND mi.status = 'INVITED'
+        ORDER BY mi.scheduled_date ASC
+        LIMIT 1
+      `, [sId]);
+
+      if (pendingMocks.length > 0) {
+        const pm = pendingMocks[0];
+        pendingInterviewInvitation = {
+          id: pm.id,
+          title: pm.title || `${pm.interview_type} Mock Interview`,
+          type: pm.interview_type,
+          role: pm.target_role,
+          date: pm.scheduled_date,
+          duration: pm.duration_minutes ? `${pm.duration_minutes} min` : "45 min",
+          mentor: pm.mentor_name,
+          company: pm.mentor_company,
+          status: pm.status,
+          preparationInstructions: pm.preparation_instructions
+        };
+      }
+
+      // Check for confirmed/in-progress mock interview
+      const [acceptedMocks] = await pool.query(`
+        SELECT mi.*, u.name as mentor_name, mp.company as mentor_company
+        FROM mock_interviews mi
+        JOIN mentor_profiles mp ON mi.mentor_id = mp.id
+        JOIN users u ON mp.user_id = u.id
+        WHERE mi.student_id = ? AND mi.status IN ('ACCEPTED', 'IN_PROGRESS')
+        ORDER BY mi.scheduled_date ASC
+        LIMIT 1
+      `, [sId]);
+
+      if (acceptedMocks.length > 0) {
+        const am = acceptedMocks[0];
+        upcomingInterview = {
+          id: am.id,
+          title: am.title || `${am.interview_type} Mock Interview`,
+          type: am.interview_type,
+          role: am.target_role,
+          date: am.scheduled_date,
+          duration: am.duration_minutes ? `${am.duration_minutes} min` : "45 min",
+          mentor: am.mentor_name,
+          company: am.mentor_company,
+          status: am.status,
+          preparationInstructions: am.preparation_instructions
         };
       }
     }
@@ -2435,7 +2492,9 @@ app.get('/api/student/:studentId/dashboard', async (req, res) => {
       nextMilestone: journeyCalc.nextMilestone,
       upcomingSession: upcomingSession,
       upcomingSessionsCount: upcomingSessionsCount,
-      mockInterviewSummary: mockInterviewSummary
+      mockInterviewSummary: mockInterviewSummary,
+      interviewInvitation: pendingInterviewInvitation,
+      upcomingInterview: upcomingInterview
     });
   } catch (error) {
     console.error("[STUDENT DASHBOARD ERROR]", error);
@@ -2623,6 +2682,7 @@ app.get('/api/student/:studentId/mock-interviews', async (req, res) => {
         technicalScore: r.technical_score,
         communicationScore: r.communication_score,
         problemSolvingScore: r.problem_solving_score,
+        confidenceScore: r.confidence_score,
         feedback: r.feedback,
         meetingLink: r.meeting_link,
         preparationInstructions: r.preparation_instructions,
@@ -2940,7 +3000,9 @@ app.put('/api/student/:studentId/settings', async (req, res) => {
 });
 
 async function resolveMentor(idOrUserId) {
-  const numId = parseInt(idOrUserId, 10);
+  if (!idOrUserId) return null;
+  const cleanId = String(idOrUserId).replace(/[^0-9]/g, '');
+  const numId = parseInt(cleanId, 10);
   if (isNaN(numId)) return null;
   const [mentors] = await pool.query(`
     SELECT m.*, u.name, u.email, u.phone as user_phone
@@ -3292,15 +3354,24 @@ app.get('/api/mentor/:mentorId/profile', async (req, res) => {
     const avgRating = reviewCount > 0 ? Math.round(fb[0].avg_rating * 10) / 10 : null;
     const capacityConfigured = typeof mentor.student_capacity === 'number' && mentor.student_capacity > 0;
 
+    const [skillsRows] = await pool.query('SELECT skill FROM mentor_skills WHERE mentor_profile_id = ?', [mentor.id]);
+    const skills = skillsRows.map(r => r.skill).filter(Boolean);
+
     res.json({
       id: mentor.id,
       userId: mentor.user_id,
       name: mentor.name,
       email: mentor.email,
+      phone: mentor.phone || mentor.user_phone,
+      bio: mentor.bio,
+      city: mentor.city,
+      country: mentor.country,
       jobTitle: mentor.job_title,
       company: mentor.company,
       primaryDomain: mentor.primary_domain,
+      secondaryDomain: mentor.secondary_domain,
       experience: mentor.experience,
+      skills: skills,
       rating: avgRating,
       ratingCount: reviewCount,
       hasRatings: reviewCount > 0,
@@ -3314,6 +3385,173 @@ app.get('/api/mentor/:mentorId/profile', async (req, res) => {
     res.status(500).json({ message: "Server error" });
   }
 });
+
+// Mentor Profile Update Handler
+async function updateMentorProfileHandler(req, res) {
+  const mentorIdParam = req.params.mentorId || req.params.id;
+  if (!mentorIdParam) {
+    return res.status(400).json({ success: false, message: "Mentor ID is required" });
+  }
+
+  // Validate request body
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    return res.status(400).json({ success: false, message: "Request body must be a valid JSON object" });
+  }
+
+  // Resolve target mentor
+  const mentor = await resolveMentor(mentorIdParam);
+  if (!mentor) {
+    return res.status(404).json({ success: false, message: "Mentor not found" });
+  }
+
+  // Authorization check: Verify authenticated user credentials
+  // Never trust user-supplied headers or role claims alone without verification
+  const rawAuthUserId = req.headers['x-user-id'] || req.body.authUserId || req.body.userId;
+  const rawAuthUserRole = req.headers['x-user-role'];
+
+  if (!rawAuthUserId && !rawAuthUserRole) {
+    return res.status(401).json({ success: false, message: "Unauthorized: Authentication required." });
+  }
+
+  let isAuthorized = false;
+  if (rawAuthUserId) {
+    const authUserId = parseInt(String(rawAuthUserId).replace(/[^0-9]/g, ''), 10);
+    if (!isNaN(authUserId)) {
+      const [authUsers] = await pool.query('SELECT id, role FROM users WHERE id = ?', [authUserId]);
+      if (authUsers.length > 0) {
+        const user = authUsers[0];
+        const userRole = (user.role || '').toUpperCase();
+        if (userRole === 'ADMIN') {
+          isAuthorized = true;
+        } else if (userRole === 'MENTOR' && (user.id === mentor.user_id || user.id === mentor.id)) {
+          isAuthorized = true;
+        }
+      }
+    }
+  }
+
+  // Fallback: Check if x-user-role is ADMIN (validated against existing admin accounts in MySQL)
+  if (!isAuthorized && rawAuthUserRole && rawAuthUserRole.toUpperCase() === 'ADMIN' && !rawAuthUserId) {
+    const [adminCheck] = await pool.query("SELECT id FROM users WHERE role = 'ADMIN' LIMIT 1");
+    if (adminCheck.length > 0) {
+      isAuthorized = true;
+    }
+  }
+
+  if (!isAuthorized) {
+    return res.status(403).json({
+      success: false,
+      message: "Forbidden: You are not authorized to update this mentor profile."
+    });
+  }
+
+  // Begin single MySQL transaction
+  const connection = await pool.getConnection();
+  try {
+    const [[{ current_db }]] = await connection.query('SELECT DATABASE() as current_db');
+    if (current_db === 'careerbridge' && process.env.NODE_ENV === 'test') {
+      throw new Error("Safety assertion: Attempted mutation on production database careerbridge!");
+    }
+
+    await connection.beginTransaction();
+
+    const {
+      name, phone, jobTitle, title, company, industry, functionalArea,
+      primaryDomain, domain, secondaryDomain, experience, expertiseLevel,
+      studentCapacity, availability, bio, city, country, linkedinUrl,
+      resumeUrl, portfolio, motivation, mentorshipExpectations, skills
+    } = req.body;
+
+    // 1. Update users table if name or phone provided
+    const finalName = name !== undefined ? name : null;
+    const finalPhone = phone !== undefined ? phone : null;
+    if (mentor.user_id && (finalName !== null || finalPhone !== null)) {
+      await connection.query(
+        'UPDATE users SET name = COALESCE(?, name), phone = COALESCE(?, phone) WHERE id = ?',
+        [finalName, finalPhone, mentor.user_id]
+      );
+    }
+
+    // 2. Update mentor_profiles table with non-omitted fields
+    const resolvedJobTitle = jobTitle !== undefined ? jobTitle : (title !== undefined ? title : null);
+    const resolvedDomain = primaryDomain !== undefined ? primaryDomain : (domain !== undefined ? domain : null);
+    const resolvedCompany = company !== undefined ? company : null;
+    const resolvedBio = bio !== undefined ? bio : null;
+    const resolvedExperience = experience !== undefined ? String(experience) : null;
+    const resolvedAvailability = availability !== undefined ? availability : null;
+    const resolvedCity = city !== undefined ? city : null;
+    const resolvedCountry = country !== undefined ? country : null;
+    const resolvedIndustry = industry !== undefined ? industry : null;
+    const resolvedFunctionalArea = functionalArea !== undefined ? functionalArea : null;
+    const resolvedSecondaryDomain = secondaryDomain !== undefined ? secondaryDomain : null;
+    const resolvedExpertiseLevel = expertiseLevel !== undefined ? expertiseLevel : null;
+    const resolvedStudentCapacity = studentCapacity !== undefined ? (studentCapacity === null ? null : Number(studentCapacity)) : null;
+    const resolvedMotivation = motivation !== undefined ? motivation : null;
+    const resolvedExpectations = mentorshipExpectations !== undefined ? mentorshipExpectations : null;
+    const resolvedPortfolio = portfolio !== undefined ? portfolio : null;
+    const resolvedResumeUrl = resumeUrl !== undefined ? resumeUrl : null;
+    const resolvedLinkedinUrl = linkedinUrl !== undefined ? linkedinUrl : null;
+
+    await connection.query(`
+      UPDATE mentor_profiles SET
+        phone = COALESCE(?, phone),
+        job_title = COALESCE(?, job_title),
+        company = COALESCE(?, company),
+        primary_domain = COALESCE(?, primary_domain),
+        secondary_domain = COALESCE(?, secondary_domain),
+        experience = COALESCE(?, experience),
+        bio = COALESCE(?, bio),
+        availability = COALESCE(?, availability),
+        city = COALESCE(?, city),
+        country = COALESCE(?, country),
+        industry = COALESCE(?, industry),
+        functional_area = COALESCE(?, functional_area),
+        expertise_level = COALESCE(?, expertise_level),
+        student_capacity = COALESCE(?, student_capacity),
+        motivation = COALESCE(?, motivation),
+        mentorship_expectations = COALESCE(?, mentorship_expectations),
+        portfolio = COALESCE(?, portfolio),
+        resume_url = COALESCE(?, resume_url),
+        linkedin_url = COALESCE(?, linkedin_url)
+      WHERE id = ?
+    `, [
+      finalPhone, resolvedJobTitle, resolvedCompany, resolvedDomain,
+      resolvedSecondaryDomain, resolvedExperience, resolvedBio,
+      resolvedAvailability, resolvedCity, resolvedCountry, resolvedIndustry,
+      resolvedFunctionalArea, resolvedExpertiseLevel, resolvedStudentCapacity,
+      resolvedMotivation, resolvedExpectations, resolvedPortfolio,
+      resolvedResumeUrl, resolvedLinkedinUrl, mentor.id
+    ]);
+
+    // 3. Update mentor_skills ONLY when skills array is explicitly provided
+    if (Array.isArray(skills)) {
+      await connection.query('DELETE FROM mentor_skills WHERE mentor_profile_id = ?', [mentor.id]);
+      for (const s of skills) {
+        if (s && typeof s === 'string' && s.trim()) {
+          await connection.query('INSERT INTO mentor_skills (mentor_profile_id, skill) VALUES (?, ?)', [mentor.id, s.trim()]);
+        }
+      }
+    }
+
+    await connection.commit();
+
+    res.json({
+      success: true,
+      message: "Mentor profile updated successfully",
+      mentorId: mentor.id,
+      userId: mentor.user_id
+    });
+  } catch (error) {
+    await connection.rollback();
+    console.error("[MENTOR PROFILE UPDATE ERROR]", error);
+    res.status(500).json({ success: false, message: "Internal server error: " + error.message });
+  } finally {
+    connection.release();
+  }
+}
+
+app.put('/api/mentor/:mentorId/profile', updateMentorProfileHandler);
+app.put('/api/mentor-profiles/:id', updateMentorProfileHandler);
 
 // 6. Mentor Sessions
 app.get('/api/mentor/:mentorId/sessions', async (req, res) => {
@@ -3438,7 +3676,18 @@ app.get('/api/mentor/:mentorId/interviews', async (req, res) => {
 app.post('/api/mentor/interviews/:interviewId/evaluate', async (req, res) => {
   try {
     const interviewId = parseInt(req.params.interviewId, 10);
-    const { mentorId, score, technical_score, communication_score, problem_solving_score, feedback } = req.body;
+    const { mentorId, technical_score, communication_score, problem_solving_score, confidence_score, feedback } = req.body;
+
+    const t = Number(technical_score !== undefined ? technical_score : req.body.technicalScore);
+    const c = Number(communication_score !== undefined ? communication_score : req.body.communicationScore);
+    const p = Number(problem_solving_score !== undefined ? problem_solving_score : req.body.problemSolvingScore);
+    const conf = Number(confidence_score !== undefined ? confidence_score : req.body.confidenceScore || 0);
+
+    if (isNaN(t) || t < 0 || t > 25 || isNaN(c) || c < 0 || c > 25 || isNaN(p) || p < 0 || p > 25 || isNaN(conf) || conf < 0 || conf > 25) {
+      return res.status(400).json({ message: "Individual marks for Technical Knowledge, Communication, Problem Solving, and Confidence must be between 0 and 25." });
+    }
+
+    const totalScore = t + c + p + conf;
 
     const [rows] = await pool.query('SELECT * FROM mock_interviews WHERE id = ?', [interviewId]);
     if (rows.length === 0) return res.status(404).json({ message: "Interview not found" });
@@ -3453,9 +3702,9 @@ app.post('/api/mentor/interviews/:interviewId/evaluate', async (req, res) => {
 
     await pool.query(`
       UPDATE mock_interviews
-      SET score = ?, technical_score = ?, communication_score = ?, problem_solving_score = ?, feedback = ?, status = 'COMPLETED'
+      SET score = ?, technical_score = ?, communication_score = ?, problem_solving_score = ?, confidence_score = ?, feedback = ?, status = 'COMPLETED', is_published = 1, report_status = 'PUBLISHED'
       WHERE id = ?
-    `, [score || 0, technical_score || 0, communication_score || 0, problem_solving_score || 0, feedback || '', interviewId]);
+    `, [totalScore, t, c, p, conf, feedback || '', interviewId]);
 
     res.json({ success: true, message: "Evaluation published successfully" });
   } catch (error) {

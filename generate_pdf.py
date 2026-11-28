@@ -1,65 +1,71 @@
 from fpdf import FPDF
-import json
 
-students = [
-    ("John Doe", "john.doe@example.com", "Default@123"),
-    ("Jane Smith", "jane.smith@example.com", "Default@123"),
-    ("Alice Johnson", "alice.j@example.com", "Default@123"),
-    ("Bob Brown", "bob.b@example.com", "Default@123"),
-    ("Charlie Davis", "charlie.d@example.com", "Default@123"),
-    ("Diana Evans", "diana.e@example.com", "Default@123"),
-    ("Evan Frank", "evan.f@example.com", "Default@123"),
-    ("Fiona Green", "fiona.g@example.com", "Default@123"),
-    ("George Harris", "george.h@example.com", "Default@123"),
-    ("Hannah Ivy", "hannah.i@example.com", "Default@123"),
-    ("Liam Data", "liam.data@example.com", "Default@123"),
-    ("Olivia Market", "olivia.market@example.com", "Default@123"),
-    ("Noah Design", "noah.design@example.com", "Default@123"),
-    ("Emma Product", "emma.product@example.com", "Default@123"),
-    ("Oliver Cloud", "oliver.cloud@example.com", "Default@123")
+admins = [
+    ("Platform Admin", "admin@careerbridge.io", "demo1234"),
+    ("Platform Admin (Backup)", "careerbridge553@gmail.com", "demo1234")
 ]
 
 mentors = [
-    ("Dr. Alan Turing", "alan.turing@example.com", "Default@123"),
-    ("Grace Hopper", "grace.hopper@example.com", "Default@123"),
-    ("Ada Lovelace", "ada.lovelace@example.com", "Default@123"),
-    ("Linus Torvalds", "linus.torvalds@example.com", "Default@123"),
-    ("Tim Berners-Lee", "tim.berners@example.com", "Default@123"),
-    ("Sophia Stat", "sophia.stat@example.com", "Default@123"),
-    ("James Brand", "james.brand@example.com", "Default@123"),
-    ("Isabella Pixel", "isabella.pixel@example.com", "Default@123"),
-    ("William Strategy", "william.strategy@example.com", "Default@123"),
-    ("Mia Server", "mia.server@example.com", "Default@123")
+    ("Karthik Srinivasan (Pavithra Mentor)", "careerbridge.mentor05@gmail.com", "Default@123"),
+    ("Sneha Krishnan", "careerbridge.mentor06@gmail.com", "Default@123"),
+    ("Ravi Chandran", "careerbridge.mentor07@gmail.com", "Default@123"),
+    ("Lakshmi Devi", "careerbridge.mentor08@gmail.com", "Default@123"),
+    ("Hari Prasad", "careerbridge.mentor09@gmail.com", "Default@123"),
+    ("Swetha Ramesh", "careerbridge.mentor10@gmail.com", "Default@123"),
+    ("Mentor 01 (General)", "careerbridge.mentor01@gmail.com", "Default@123"),
+    ("Mentor 02 (General)", "careerbridge.mentor02@gmail.com", "Default@123")
+]
+
+students = [
+    ("Pavithra (Target Mentee)", "pavithraashokkumar0605@gmail.com", "123456"),
+    ("Rahul Sharma (Student 01)", "careerbridge.student01@gmail.com", "Default@123"),
+    ("Priya Nair (Student 02)", "careerbridge.student02@gmail.com", "Default@123"),
+    ("Aravind Kumar (Student 03)", "careerbridge.student03@gmail.com", "Default@123"),
+    ("Divya Krishnan (Student 04)", "careerbridge.student04@gmail.com", "Default@123"),
+    ("Sanjay Patel S (Student 05)", "careerbridge.student05@gmail.com", "Default@123"),
+    ("Meena Raj (Student 06)", "careerbridge.student06@gmail.com", "Default@123"),
+    ("Vishnu Prasad (Student 07)", "careerbridge.student07@gmail.com", "Default@123"),
+    ("Aishwarya Menon (Student 08)", "careerbridge.student08@gmail.com", "Default@123"),
+    ("Naveen Raj (Student 09)", "careerbridge.student09@gmail.com", "Default@123"),
+    ("Keerthana Iyer (Student 10)", "careerbridge.student10@gmail.com", "Default@123"),
+    ("Karthick Raja", "kr3147116@gmail.com", "123456")
 ]
 
 pdf = FPDF()
+pdf.set_auto_page_break(auto=True, margin=15)
 pdf.add_page()
 
-# Title
-pdf.set_font("Arial", size=16, style='B')
-pdf.cell(200, 10, txt="CareerBridge Platform Credentials", ln=True, align='C')
+# Header
+pdf.set_font("Arial", size=18, style='B')
+pdf.cell(0, 10, txt="CareerBridge Platform Credentials", ln=True, align='C')
+pdf.set_font("Arial", size=10, style='I')
+pdf.cell(0, 6, txt="Internal QA & Administrative Reference", ln=True, align='C')
+pdf.ln(6)
 
-pdf.ln(10)
+def create_section(title, data):
+    pdf.set_font("Arial", size=13, style='B')
+    pdf.set_fill_color(240, 244, 250)
+    pdf.cell(0, 8, txt=title, ln=True, fill=True)
+    pdf.ln(2)
 
-def create_table(title, data):
-    pdf.set_font("Arial", size=14, style='B')
-    pdf.cell(200, 10, txt=title, ln=True)
-    pdf.set_font("Arial", size=10, style='B')
-    pdf.cell(50, 10, "Name", border=1)
-    pdf.cell(80, 10, "Email", border=1)
-    pdf.cell(40, 10, "Password", border=1)
-    pdf.ln(10)
+    pdf.set_font("Arial", size=9, style='B')
+    pdf.set_fill_color(220, 230, 245)
+    pdf.cell(65, 8, "Name / Account", border=1, fill=True)
+    pdf.cell(85, 8, "Email / Username", border=1, fill=True)
+    pdf.cell(40, 8, "Password", border=1, fill=True)
+    pdf.ln(8)
     
-    pdf.set_font("Arial", size=10)
+    pdf.set_font("Arial", size=8)
     for row in data:
-        pdf.cell(50, 10, row[0], border=1)
-        pdf.cell(80, 10, row[1], border=1)
-        pdf.cell(40, 10, row[2], border=1)
-        pdf.ln(10)
+        pdf.cell(65, 7, row[0], border=1)
+        pdf.cell(85, 7, row[1], border=1)
+        pdf.cell(40, 7, row[2], border=1)
+        pdf.ln(7)
+    pdf.ln(4)
 
-create_table("Student Accounts", students)
-pdf.ln(10)
-create_table("Mentor Accounts", mentors)
+create_section("Administrator Accounts", admins)
+create_section("Mentor Accounts", mentors)
+create_section("Student Accounts", students)
 
-pdf.output("credentials.pdf")
-print("PDF generated successfully")
+pdf.output("E:/demo1/Career/credentials.pdf")
+print("credentials.pdf generated successfully")

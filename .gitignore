@@ -37,3 +37,12 @@ build/
 .env.*
 !.env.example
 *.log
+
+credentials.md
+credentials.pdf
+backups_pre_fix/
+node_modules/
+venv/
+.venv/
+__pycache__/
+
