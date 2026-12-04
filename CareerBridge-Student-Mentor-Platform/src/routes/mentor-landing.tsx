@@ -147,7 +147,7 @@ function MentorLandingPage() {
                </Button>
             </div>
             <div className="relative rounded-2xl overflow-hidden shadow-2xl">
-               <img src="https://globalmentorship.org/wp-content/uploads/2023/12/GMI-Mentor-Video.png" alt="Video thumbnail" className="w-full" onError={(e) => e.currentTarget.src = "https://i.pravatar.cc/800x450?img=12"} />
+               <img src="https://images.unsplash.com/photo-1531482615713-2afd69097998?w=800&auto=format&fit=crop&q=80" alt="Video thumbnail" className="w-full" onError={(e) => e.currentTarget.src = "https://i.pravatar.cc/800x450?img=12"} />
             </div>
          </div>
       </section>

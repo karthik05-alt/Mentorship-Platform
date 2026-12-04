@@ -201,7 +201,7 @@ function GMILandingPage() {
              {/* Profile Picture overlapping */}
              <div className="absolute -bottom-16 left-1/2 -translate-x-1/2 w-48 h-48 rounded-full overflow-hidden border-4 border-[#040D27]">
                 <img 
-                  src="https://globalmentorship.org/wp-content/uploads/2024/02/jennifero.jpg" 
+                  src="https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=300&auto=format&fit=crop&q=80" 
                   alt={t.quoteAuthor}
                   className="w-full h-full object-cover object-top"
                   onError={(e) => { e.currentTarget.src = "https://i.pravatar.cc/300?img=5"; }}

@@ -6,7 +6,7 @@ async function run() {
   const page = await context.newPage();
 
   console.log('=== TEST 1 & 2: LANDING PAGE & TRANSLATIONS ===');
-  await page.goto('http://localhost:8080/');
+  await page.goto('http://localhost:5173/');
   await page.waitForLoadState('networkidle');
 
   // Verify CareerBridge Logo
@@ -93,7 +93,7 @@ async function run() {
   console.log('TEST 3 PASSED: Student login succeeds and opens Student Dashboard with real student data.');
 
   console.log('\n=== TEST 9: DIRECT URL PROTECTION (STUDENT -> /admin/dashboard) ===');
-  await page.goto('http://localhost:8080/admin/dashboard');
+  await page.goto('http://localhost:5173/admin/dashboard');
   await page.waitForTimeout(1500);
   console.log('URL after attempting /admin/dashboard as Student:', page.url());
   if (page.url().includes('/admin')) throw new Error('Student was allowed to access /admin/dashboard!');
@@ -103,7 +103,7 @@ async function run() {
   await page.evaluate(() => localStorage.clear());
 
   console.log('\n=== TEST 4: MENTOR PORTAL ===');
-  await page.goto('http://localhost:8080/mentor/login');
+  await page.goto('http://localhost:5173/mentor/login');
   await page.waitForLoadState('networkidle');
   await page.waitForSelector('h1:has-text("Mentor Workspace")');
 
@@ -130,7 +130,7 @@ async function run() {
   console.log('TEST 4 PASSED: Mentor login succeeds and opens Mentor Dashboard with real mentor data.');
 
   console.log('\n=== TEST 10: DIRECT URL PROTECTION (MENTOR -> /admin/dashboard) ===');
-  await page.goto('http://localhost:8080/admin/dashboard');
+  await page.goto('http://localhost:5173/admin/dashboard');
   await page.waitForTimeout(1500);
   console.log('URL after attempting /admin/dashboard as Mentor:', page.url());
   if (page.url().includes('/admin')) throw new Error('Mentor was allowed to access /admin/dashboard!');
@@ -140,7 +140,7 @@ async function run() {
   await page.evaluate(() => localStorage.clear());
 
   console.log('\n=== TEST 5, 6, 7: ADMIN LOGIN & WRONG PORTAL REJECTIONS ===');
-  await page.goto('http://localhost:8080/admin/login');
+  await page.goto('http://localhost:5173/admin/login');
   await page.waitForLoadState('networkidle');
   await page.waitForSelector('h1:has-text("Admin Console")');
 
@@ -190,13 +190,13 @@ async function run() {
   console.log('TEST 8 PASSED: Admin login succeeds and opens Admin Console.');
 
   console.log('\n=== TEST 11 & 12: DIRECT URL PROTECTION (ADMIN -> /student & /mentor) ===');
-  await page.goto('http://localhost:8080/student/dashboard');
+  await page.goto('http://localhost:5173/student/dashboard');
   await page.waitForTimeout(1500);
   console.log('URL after attempting /student/dashboard as Admin:', page.url());
   if (page.url().includes('/student')) throw new Error('Admin was allowed to access /student/dashboard!');
   console.log('TEST 11 PASSED: Admin cannot access /student/dashboard directly.');
 
-  await page.goto('http://localhost:8080/mentor/dashboard');
+  await page.goto('http://localhost:5173/mentor/dashboard');
   await page.waitForTimeout(1500);
   console.log('URL after attempting /mentor/dashboard as Admin:', page.url());
   if (page.url().includes('/mentor')) throw new Error('Admin was allowed to access /mentor/dashboard!');

@@ -1,0 +1,12 @@
+=== TEST 1 & 2: LANDING PAGE & TRANSLATIONS ===
+
+❌ TEST FAILED: page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:5173/
+Call log:
+[2m  - navigating to "http://localhost:5173/", waiting until "load"[22m
+
+    at run (E:\demo1\Career\CareerBridge-Student-Mentor-Platform\pw-runner\test_all_portal_flows.js:9:14) {
+  log: [
+    '  - navigating to "http://localhost:5173/", waiting until "load"'
+  ],
+  name: 'Error'
+}
